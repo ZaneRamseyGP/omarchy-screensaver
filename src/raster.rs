@@ -209,7 +209,8 @@ impl Rasterizer {
                 let key = (cell.ch, scale);
                 let font = &self.font;
                 let glyph = self.glyphs.entry(key).or_insert_with(|| {
-                    let (metrics, coverage) = font.rasterize(cell.ch, FONT_PX * scale as f32);
+                    let ch = matrix_symbol(cell.ch, font.has_glyph(cell.ch));
+                    let (metrics, coverage) = font.rasterize(ch, FONT_PX * scale as f32);
                     Glyph { metrics, coverage }
                 });
                 let glyph_x = x + glyph.metrics.xmin;
@@ -234,6 +235,17 @@ impl Rasterizer {
         }
     }
 }
+
+// Matrix rain uses halfwidth katakana, absent from JetBrains Mono. Keep
+// the original when available and substitute a stable symbol on cache miss.
+fn matrix_symbol(ch: char, available: bool) -> char {
+    const SYMBOLS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    if !available && ('ｦ'..='ﾟ').contains(&ch) {
+        return SYMBOLS[(ch as usize - 'ｦ' as usize) % SYMBOLS.len()] as char;
+    }
+    ch
+}
+
 fn resolve_monospace_font() -> Result<PathBuf> {
     let mut candidates = vec![PathBuf::from(
         "/usr/share/fonts/TTF/JetBrainsMonoNerdFont-Regular.ttf",
@@ -485,6 +497,14 @@ fn multiply(color: u8, alpha: u8) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_missing_matrix_symbols_use_ascii() {
+        assert_eq!(matrix_symbol('ｶ', true), 'ｶ');
+        assert_eq!(matrix_symbol('界', false), '界');
+        assert!(matrix_symbol('ｶ', false).is_ascii_alphanumeric());
+        assert_ne!(matrix_symbol('ｶ', false), matrix_symbol('ｷ', false));
+    }
 
     #[test]
     fn stacked_full_blocks_leave_no_seam() {
